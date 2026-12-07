@@ -1,0 +1,9 @@
+{
+  "context": 8192,
+  "memory_gbs": 32.0,
+  "encoding_gbs": 4,
+  "program_us": 0.5,
+  "mvp_ns": 40.0,
+  "digital_gups": 1.0,
+  "slots": 2
+}

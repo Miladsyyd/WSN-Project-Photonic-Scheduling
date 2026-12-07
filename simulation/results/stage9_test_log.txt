@@ -1,0 +1,13 @@
+test_analytical_counts (test_simulation.TestModel.test_analytical_counts) ... ok
+test_determinism (test_simulation.TestModel.test_determinism) ... ok
+test_nominal (test_simulation.TestModel.test_nominal) ... ok
+test_online_softmax (test_simulation.TestModel.test_online_softmax) ... ok
+test_reject_invalid_config (test_simulation.TestModel.test_reject_invalid_config) ... ok
+test_reject_missing_task (test_simulation.TestModel.test_reject_missing_task) ... ok
+test_reject_precedence (test_simulation.TestModel.test_reject_precedence) ... ok
+test_smoke_scenarios (test_simulation.TestModel.test_smoke_scenarios) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.312s
+
+OK

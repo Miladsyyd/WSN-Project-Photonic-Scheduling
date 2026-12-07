@@ -1,0 +1,46 @@
+{
+  "python": "3.13.5",
+  "numpy": "2.3.5",
+  "unique_main_configurations": 20,
+  "main_schedule_runs": 40,
+  "ablation_schedule_runs": 5,
+  "validated_main_and_ablation_schedules": 45,
+  "sweep_rows": 25,
+  "nominal_replay": "exact match",
+  "max_online_softmax_error": 4.579669976578771e-16,
+  "source_sha256": {
+    "config.py": "4d8f999fb7e4e6d8d7154bffc79835bff606772acad2cfaef3f671044606084b",
+    "evaluate.py": "213f4f79aaf3947047b10c4d2e9c5ae9fbf6da1e9a2b838acaeb98c9d1147b99",
+    "experiments.py": "f506f8bf631d1b4e7df1c0ed5db18778cfab1d22975b3a86ecc03ec25799ea7f",
+    "scheduler.py": "4977b9f0dde9346fe21afcaa1aea03296f69ff306afcc21cee4e07f9d26ccae6",
+    "test_simulation.py": "8fda3e12571e1e3def951463298d96ccc739d2b53d9c5c1e8ff5e961591c8724",
+    "validation.py": "a3ea92e20e627464700ef03c56650cc30c7b164bc61138c78364d6923f325729",
+    "workload.py": "2295913129be7d9e2abb4c66746c57f641242371102427846879a7e36d3be311"
+  }
+}
+E1_context       512               base=  160.128 CCALS=   74.900 us  attn= 53.22% layer=  3.03% bottleneck=memory+encoding
+E1_context       1024              base=  318.208 CCALS=  140.436 us  attn= 55.87% layer=  5.99% bottleneck=memory+encoding
+E1_context       2048              base=  634.368 CCALS=  271.508 us  attn= 57.20% layer= 11.05% bottleneck=memory+encoding
+E1_context       4096              base= 1266.688 CCALS=  533.652 us  attn= 57.87% layer= 18.72% bottleneck=memory+encoding
+E1_context       8192              base= 2531.328 CCALS= 1057.940 us  attn= 58.21% layer= 28.44% bottleneck=memory+encoding
+E2_memory        16                base= 3579.904 CCALS= 2105.468 us  attn= 41.19% layer= 23.67% bottleneck=memory
+E2_memory        32                base= 2531.328 CCALS= 1057.940 us  attn= 58.21% layer= 28.44% bottleneck=memory+encoding
+E2_memory        64                base= 2007.040 CCALS= 1054.868 us  attn= 47.44% layer= 20.45% bottleneck=encoding
+E2_memory        128               base= 1744.896 CCALS= 1053.332 us  attn= 39.63% layer= 15.74% bottleneck=encoding
+E3_encoding      4                 base= 5677.056 CCALS= 4203.668 us  attn= 25.95% layer= 17.69% bottleneck=encoding
+E3_encoding      16                base= 2531.328 CCALS= 1057.940 us  attn= 58.21% layer= 28.44% bottleneck=memory+encoding
+E3_encoding      64                base= 1744.896 CCALS= 1053.320 us  attn= 39.63% layer= 15.74% bottleneck=memory
+E4_program       0.1               base= 2428.928 CCALS= 1057.540 us  attn= 56.46% layer= 36.60% bottleneck=memory+encoding
+E4_program       0.5               base= 2531.328 CCALS= 1057.940 us  attn= 58.21% layer= 28.44% bottleneck=memory+encoding
+E4_program       2                 base= 2915.328 CCALS= 1059.440 us  attn= 63.66% layer= 17.58% bottleneck=memory+encoding
+E5_mvp           10                base= 2500.608 CCALS= 1057.820 us  attn= 57.70% layer= 28.57% bottleneck=memory+encoding
+E5_mvp           40                base= 2531.328 CCALS= 1057.940 us  attn= 58.21% layer= 28.44% bottleneck=memory+encoding
+E5_mvp           100               base= 2592.768 CCALS= 1058.180 us  attn= 59.19% layer= 28.20% bottleneck=memory+encoding
+E6_digital       0.25              base= 3326.976 CCALS= 1069.716 us  attn= 67.85% layer= 26.45% bottleneck=digital
+E6_digital       1                 base= 2531.328 CCALS= 1057.940 us  attn= 58.21% layer= 28.44% bottleneck=memory+encoding
+E6_digital       4                 base= 2332.416 CCALS= 1056.020 us  attn= 54.72% layer= 29.39% bottleneck=memory+encoding
+E8_joint_stress  memory_limited    base= 2793.472 CCALS= 2101.896 us  attn= 24.76% layer= 12.71% bottleneck=memory
+E8_joint_stress  encoding_limited  base= 4890.624 CCALS= 4199.060 us  attn= 14.14% layer=  9.17% bottleneck=encoding
+E8_joint_stress  ptc_limited       base= 1403.904 CCALS=  648.080 us  attn= 53.84% layer=  8.18% bottleneck=PTC
+E8_joint_stress  digital_limited   base= 1754.112 CCALS= 1063.572 us  attn= 39.37% layer=  9.92% bottleneck=digital
+All schedule checks passed.

@@ -1,0 +1,20 @@
+{
+  "python": "3.13.5",
+  "numpy": "2.3.5",
+  "unique_main_configurations": 20,
+  "main_schedule_runs": 40,
+  "ablation_schedule_runs": 5,
+  "validated_main_and_ablation_schedules": 45,
+  "sweep_rows": 25,
+  "nominal_replay": "exact match",
+  "max_online_softmax_error": 4.579669976578771e-16,
+  "source_sha256": {
+    "config.py": "4d8f999fb7e4e6d8d7154bffc79835bff606772acad2cfaef3f671044606084b",
+    "evaluate.py": "213f4f79aaf3947047b10c4d2e9c5ae9fbf6da1e9a2b838acaeb98c9d1147b99",
+    "experiments.py": "f506f8bf631d1b4e7df1c0ed5db18778cfab1d22975b3a86ecc03ec25799ea7f",
+    "scheduler.py": "4977b9f0dde9346fe21afcaa1aea03296f69ff306afcc21cee4e07f9d26ccae6",
+    "test_simulation.py": "8fda3e12571e1e3def951463298d96ccc739d2b53d9c5c1e8ff5e961591c8724",
+    "validation.py": "a3ea92e20e627464700ef03c56650cc30c7b164bc61138c78364d6923f325729",
+    "workload.py": "2295913129be7d9e2abb4c66746c57f641242371102427846879a7e36d3be311"
+  }
+}

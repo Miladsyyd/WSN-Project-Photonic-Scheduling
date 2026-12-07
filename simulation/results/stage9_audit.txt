@@ -1,0 +1,15 @@
+Source hash config.py: PASS
+Source hash evaluate.py: PASS
+Source hash experiments.py: PASS
+Source hash scheduler.py: PASS
+Source hash test_simulation.py: PASS
+Source hash validation.py: PASS
+Source hash workload.py: PASS
+Replay paired_comparison.csv: byte-for-byte match
+Replay sweep_summary.csv: byte-for-byte match
+Replay prefetch_ablation.csv: byte-for-byte match
+Replay verification.csv: byte-for-byte match
+Replay online_softmax_checks.csv: byte-for-byte match
+Replay archived trace files: 100 exact matches
+45 validated distinct schedules; 165114 task executions; all PASS
+Plot script: arithmetic and mandatory workload checks PASS; five PDF and five PNG figures generated.
