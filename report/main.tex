@@ -1,0 +1,248 @@
+\documentclass[11pt,letterpaper,onecolumn]{article}
+\usepackage[margin=0.80in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,amsmath,amssymb,booktabs,tabularx,array,graphicx,xcolor,enumitem,microtype,caption,needspace}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={Communication- and Conversion-Aware Dataflow Scheduling for Hybrid Photonic-Electronic LLM Inference},pdfauthor={Mohammadmilad Sayyad}}
+\definecolor{navy}{HTML}{17324D}
+\usepackage{titlesec}
+\titleformat{\section}{\large\bfseries\color{navy}}{\thesection.}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{navy}}{\thesubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{12pt}{5pt}
+\titlespacing*{\subsection}{0pt}{8pt}{3pt}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\setlist{nosep,leftmargin=*}\captionsetup{font=normalsize,labelfont=bf,skip=4pt,hypcap=false}
+\setlength{\abovecaptionskip}{4pt}\setlength{\belowcaptionskip}{3pt}
+\setlength{\textfloatsep}{8pt}\setlength{\intextsep}{7pt}
+\newcommand{\fig}[3]{\begin{center}\begin{minipage}{\linewidth}\centering\includegraphics[width=#2\linewidth]{figures/#1.pdf}\captionof{figure}{#3}\end{minipage}\end{center}}
+\newcommand{\us}{\ensuremath{\mu\mathrm{s}}}
+\newcommand{\mi}{\,\mathrm{MiB}}
+\begin{document}
+{\color{navy}\normalsize\textbf{Wireless Sensor Networks -- Final Course Project}\par}
+\vspace{5pt}\hrule\vspace{12pt}
+{\LARGE\bfseries Communication- and Conversion-Aware\\ Dataflow Scheduling for Hybrid\\ Photonic-Electronic LLM Inference\par}
+\vspace{7pt}
+{\large Mohammadmilad Sayyad}\par
+Department of Electrical and Computer Engineering, UNC Charlotte\\Fall 2026 \hfill December 3, 2026
+\vspace{5pt}
+\section*{Abstract}
+Hybrid photonic-electronic accelerators must coordinate matrix operations with memory transfers, electrical-to-optical and optical-to-electrical conversion, weight programming, and digital processing. This project studies resource-constrained scheduling on the proposed A1 architecture using single-token decoding in one Llama 3 8B-style Transformer layer. A Python discrete-event simulator compares a stage-barrier baseline with communication- and conversion-aware list scheduling (CCALS). Both policies use grouped-query attention (GQA), the same hardware capacities, and the same workload. At an 8,192-token context and nominal assumed service rates, the simulated attention makespan decreases from 2.531 to 1.058 ms (58.21\%). Including a common analytical term for the remaining layer operations gives an estimated layer latency reduction from 5.181 to 3.708 ms (28.44\%). Across 20 distinct configurations, the results show that memory and runtime encoding can limit the benefit of faster photonic operations. An ablation experiment examines the additional benefit of prefetching over asynchronous scheduling alone. These are model-based results, not measurements of a fabricated accelerator.
+
+\textbf{Keywords:} resource allocation, dataflow scheduling, photonic computing, KV cache, grouped-query attention, discrete-event simulation.
+\section{Introduction}
+Autoregressive inference repeatedly accesses stored keys and values (the KV cache) while generating tokens. A fast matrix engine cannot by itself eliminate delays caused by fetching operands, preparing weights, digitizing results, and performing nonlinear processing. The A1 research architecture uses photonic tensor cores (PTCs) for linear operations and electronic resources for control and nonlinear functions. The question is whether better scheduling can reduce layer completion time without changing the architecture or mandatory workload.
+
+This report develops a tile-level workload model and a mathematical scheduling formulation, then compares two policies in a Python simulator. Its connection to Wireless Sensor Networks is the allocation of shared communication and processing resources: in particular, transfer ordering, contention, and waiting time. Wireless links and MAC protocols are outside the scope of the study.
+\section{Related Work}
+The processor reported by Ahmed et al.\ \cite{ahmed} provides the hardware reference for A1, including photonic tensor cores and digital control interfaces. Lightening-Transformer \cite{zhu} examines dynamic matrix operations in photonic Transformers, where preparing operands and converting signals can add overhead. FlashAttention \cite{dao} uses tiling to limit memory traffic, and Flumen \cite{flumen} studies the sharing of photonic resources between communication and computation. Grouped-query attention (GQA) \cite{gqa} permits multiple query heads to share key/value heads. The original Llama 3 model documentation and a public configuration mirror \cite{meta,config} establish the representative workload. This study combines those concepts in a specific A1 timing model; it does not claim a new attention mechanism or reproduce the cited accelerators' performance.
+\section{System Architecture and Parameters}
+The November 20 A1 design snapshot is the fixed reference. Two digital control interfaces (DCIs) support four $128\times128$ PTC workers. Each DCI has one modeled encoding engine and one modeled nonlinear compute engine (NCE), shared by its two PTCs. One external-memory channel serves all workers. Programming and logical matrix-vector product (MVP) service share an exclusive PTC resource. The activation digital-to-analog converter (DAC) and output analog-to-digital converter (ADC) paths are included in the effective MVP duration, not scheduled as additional independent resources.
+\begin{center}
+\setlength{\fboxsep}{6pt}
+\fbox{\begin{minipage}{0.94\linewidth}\centering
+\textbf{Backing store: BF16 KV cache} $\longleftrightarrow$ \textbf{Shared memory channel}\\[5pt]
+$\downarrow$ \hspace{0.40\linewidth} $\downarrow$\\[2pt]
+\begin{tabular}{@{}p{0.46\linewidth}p{0.46\linewidth}@{}}
+\centering\textbf{DCI 0} & \centering\arraybackslash\textbf{DCI 1}\\
+\centering Encoder 0 / NCE 0 & \centering\arraybackslash Encoder 1 / NCE 1\\
+\centering PTC 0: groups 0--1 & \centering\arraybackslash PTC 2: groups 4--5\\
+\centering PTC 1: groups 2--3 & \centering\arraybackslash PTC 3: groups 6--7\\
+\centering 256 KiB KV staging & \centering\arraybackslash 256 KiB KV staging
+\end{tabular}\\[5pt]
+Each PTC: two 64 KiB staging slots; one active programmed matrix.\\
+DAC / photonic MVP / ADC path; electronic Softmax and accumulation.
+\end{minipage}}
+\captionof{figure}{Logical resource organization of the simulator, adapted from the November 20 A1 design. The service engines and port independence are modeling abstractions.}
+\end{center}
+\begin{center}\begin{minipage}{\linewidth}\centering
+\captionof{table}{Workload and model configuration. P = published-reference dimensions, D = derived or fixed design choice, A = hypothetical timing assumption.}
+\begin{tabularx}{\linewidth}{@{}Xll@{}}\toprule
+Parameter & Value & Basis\\\midrule
+Model width / FFN width & 4,096 / 14,336 & P \cite{config}\\
+Query heads / KV heads / head width & 32 / 8 / 128 & P \cite{config}\\
+PTCs / DCIs / PTC dimensions & 4 / 2 / $128\times128$ & A1 ref. \cite{ahmed}\\
+Batch / context sweep & 1 / 512--8,192 & D\\
+KV element size / tile length & 2 bytes / 128 & D\\
+KV groups per worker / slots per worker & 2 / 2 & D\\
+KV staging capacity (all workers) & 512 KiB & D\\
+External memory bandwidth $B_m$ & 32 GB/s shared & A\\
+Encoding rate $B_e$ & 16 GB/s per DCI & A\\
+Programming time $t_p$ & 0.5 \us/tile & A\\
+Effective MVP service $t_v$ & 40 ns/MVP & A\\
+Digital update rate $R_d$ & 1 Gupdates/s per DCI & A\\\bottomrule
+\end{tabularx}\end{minipage}\end{center}
+The hardware organization follows the November 20 A1 snapshot, which cites the Lightmatter processor \cite{ahmed}. Its detailed hardware specifications were not independently calibrated in this project. The effective rates in Table 1 are scenario inputs, not published sustained hardware measurements. GB/s uses decimal units; KiB and MiB use binary units. KV data use bfloat16 (BF16) storage. Static weights for this one layer are assumed locally available and pre-encoded (warm layer), whereas dynamic K/V must be fetched and encoded. The raw static codes occupy 182 MiB per layer (before metadata), and their local residency is assumed rather than demonstrated. The model does not assume that all 8B model weights fit on chip. One code scratchpad per worker is reserved from encoding through programming; score, exponential-weight and running-state storage are assumed available separately from KV staging. Their memory-port contention is not modeled.
+\section{Dataflow and Communication Analysis}
+\subsection{Layer mapping and workload}
+The layer begins with root mean square normalization (RMSNorm), photonic Q/K/V projections, electronic rotary position embeddings (RoPE) and KV append. Attention is performed by alternating photonic query--key (QK) and probability--value (PV) products with electronic score processing. Output projection and a residual addition are followed by RMSNorm, gate/up projections, SiLU and elementwise multiplication, down projection, and the final residual. All static matrix tiles require programming, even when pre-encoded locally. The remaining layer is modeled analytically; only attention is simulated task by task.
+
+Let $L$ be the number of valid KV entries including the newly appended token. For $L$ divisible by tile length $T=128$, let $n=L/T$ and $N=8n$ be the number of KV pairs. With head dimension $d_h=128$, element size $b=2$ bytes, and four query heads sharing one KV group, the required reads and logical operations are
+\begin{align*}
+M_{KV}&=2N T d_h b=65536N\ \text{bytes}, & N_{\mathrm{prog}}&=2N,\\
+N_{\mathrm{MVP}}&=8N, & N_{\mathrm{DAC}}=N_{\mathrm{ADC}}&=128\cdot8N.
+\end{align*}
+A K or V tile occupies 32 KiB. One programmed matrix serves four query heads before replacement. At 8K, $n=64$, $N=512$ and the KV reads total 32 MiB; a new token adds 4 KiB of KV writes. Both methods use the same reuse policy. Packed seven-bit payload is 14 KiB per programmed tile, excluding metadata. The current token is written to the backing store before the modeled attention reads.
+\begin{center}\begin{minipage}{\linewidth}\centering
+\captionof{table}{Analytical workload ledger, one layer and one 8K decode step.}
+\begin{tabularx}{\linewidth}{@{}Xrr@{}}\toprule
+Metric & Attention & Remaining layer\\\midrule
+External KV reads & 32 MiB & 0\\
+External KV writes & 0 & 4 KiB\\
+Runtime BF16 encoding input & 32 MiB & 0 (pre-encoded)\\
+Weight programming events & 1,024 & 13,312\\
+Raw internal weight codes & 14 MiB & 182 MiB\\
+Logical MVPs & 4,096 & 13,312\\
+Logical DAC samples (each input) & 524,288 & 1,703,936\\
+Logical ADC samples (each output) & 524,288 & 1,703,936\\
+Abstract digital updates & 530,432 & 1,704,960\\\bottomrule
+\end{tabularx}\end{minipage}\end{center}
+For a static matrix of shape $M\times K$ (output $\times$ input), the number of logical MVPs is $(M/128)(K/128)$ and the number of digital partial-sum additions is $M(K/128-1)$. The dimensions of this workload are exact multiples of 128.
+\begin{center}
+\begin{tabular}{@{}lrrr@{}}\toprule
+Matrix & Shape & MVPs & Partial-sum additions\\\midrule
+Q and output (each) & $4096\times4096$ & 1,024 & 126,976\\
+K and V (each) & $1024\times4096$ & 256 & 31,744\\
+Gate and up (each) & $14336\times4096$ & 3,584 & 444,416\\
+Down & $4096\times14336$ & 3,584 & 454,656\\\bottomrule
+\end{tabular}\end{center}
+\subsection{Online Softmax and state dependencies}
+For a query vector $q$, tile $j$ stores $K_j,V_j\in\mathbb R^{T\times d_h}$. Let $s_j=K_j q/\sqrt{d_h}$. The NCE maintains maximum $m$, normalization sum $\ell$, and vector $z$ for each head, initially $(-\infty,0,0)$. The recurrence is
+\begin{align*}
+m_j&=\max(m_{j-1},\max_i s_{j,i}), & \alpha_j&=e^{m_{j-1}-m_j},\\
+p_j&=\exp(s_j-m_j), & \ell_j&=\alpha_j\ell_{j-1}+\textstyle\sum_i p_{j,i},\\
+z_j&=\alpha_jz_{j-1}+V_j^\top p_j, & y&=z_n/\ell_n.
+\end{align*}
+This avoids storing all scores simultaneously and preserves ordinary attention in exact arithmetic \cite{dao}. The digital state for a group must be updated before the next tile's Softmax. The digital service proxy counts $T+1$ score/scalar updates and $d_h$ vector updates per head per tile, plus $H_qd_h=4096$ final divisions ($H_q=32$). This gives $1028N+4096$ updates. It is not an instruction or FLOP count. Logical DAC/ADC samples do not include additional physical conversion events that adaptive block floating-point (ABFP) encoding may require.
+\section{Mathematical Problem Formulation}
+Let $w\in\{0,1,2,3\}$ index workers, $j=0,\ldots,2n-1$ index their local tile pairs, and $h=2w+\lfloor j/n\rfloor$ be the KV group. Each worker handles its first group and then its second. Each tile has nine non-preemptive tasks, with durations derived from Table 1.
+\begin{center}\begin{minipage}{\linewidth}\centering
+\captionof{table}{Per-pair tasks, durations in seconds, and nominal service in microseconds. $g=4$ is heads per group.}
+\begin{tabularx}{\linewidth}{@{}lXllr@{}}\toprule
+ID & Operation & Resource & Duration formula & Nominal\\\midrule
+$F$ & Fetch K/V & Memory & $2Td_hb/B_m$ & 2.048\\
+$E_K,E_V$ & Encode each matrix & DCI encoder & $Td_hb/B_e$ & 2.048 each\\
+$P_K,P_V$ & Program each matrix & PTC & $t_p$ & 0.500 each\\
+$Q,V$ & QK or PV & PTC & $gt_v$ & 0.160 each\\
+$S$ & Softmax preparation & NCE & $g(T+1)/R_d$ & 0.516\\
+$U$ & State update & NCE & $gd_h/R_d$ & 0.512\\\bottomrule
+\end{tabularx}\end{minipage}\end{center}
+Let $s_a,c_a,p_a$ be start, completion and duration for task $a$; $r(a)$ is its fixed exclusive resource. Two normalization tasks ($2048/R_d$ each) have all tile updates as predecessors in $\mathcal E$ and run in parallel on their respective NCEs. The objective minimizes attention makespan $C$, equivalent to minimizing layer latency because the common term is unchanged across policies for a given configuration:
+\begin{align}
+\min\ C\quad &\text{subject to } c_a=s_a+p_a,\ s_a\ge0,\ C\ge c_a,\\
+s_b&\ge c_a\quad \forall(a,b)\in\mathcal E,\\
+s_b&\ge c_a-M(1-x_{ab}),\quad s_a\ge c_b-Mx_{ab}\\[-3pt]
+&\hspace{25mm}\forall a<b:\ r(a)=r(b),\quad x_{ab}\in\{0,1\}.
+\end{align}
+Here $x_{ab}=1$ orders task $a$ before $b$. The model imposes $C\le M$, with $M=\sum_a p_a$ a feasible serial horizon. The dependency set $\mathcal E$ includes the within-pair chains
+\[
+ F\to E_K\to P_K\to Q\to S\to V\to U,\quad
+ P_K\to E_V\to P_V\to V,\quad Q\to P_V.
+\]
+The additional edges (local worker subscripts omitted) enforce fetch order, cyclic two-slot allocation, single active weight residency, single code scratchpad and ordered Softmax state:
+\begin{align*}
+s_{F_{j+1}}&\ge c_{F_j}, & s_{F_{j+2}}&\ge c_{U_j},\\
+s_{P_{K,j+1}}&\ge c_{V_j}, & s_{E_{K,j+1}}&\ge c_{P_{V,j}},\\
+s_{S_{j+1}}&\ge c_{U_j} &&\text{within the same KV group.}
+\end{align*}
+For each worker, the number of occupied slots at any time must satisfy $\sum_j\mathbf1[s_{F_j}\le t<c_{U_j}]\le2$. Slot $j\bmod 2$ is reserved from fetch start through update completion. The dependency edges protect it from overwrite and prevent code preparation from reusing the scratchpad too early. This formulation defines feasible schedules; the implementation uses a heuristic instead of solving the full mixed-integer problem. No global optimality claim is made.
+\section{Scheduling Policies and Timing Model}
+\subsection{Baseline and CCALS}
+The baseline processes one pair per worker per wave, with global barriers between the nine stages in Table 3, in order $F,E_K,P_K,Q,S,E_V,P_V,V,U$. Within each stage, independent resources run concurrently. Both policies use GQA reuse and have identical physical buffer allocations. CCALS removes the stage barriers and dispatches ready tasks on free resources according to the DAG.
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lX@{}}\toprule
+Resource & CCALS priority (highest first)\\\midrule
+Memory & Smaller local tile index, then worker ID\\
+Encoder & Encode V, then Encode K\\
+PTC & PV, Program V, QK, Program K\\
+NCE & State update, Softmax, final normalization\\\bottomrule
+\end{tabularx}\end{center}
+\textbf{Algorithm:} Build the DAG and initialize ready queues and a completion-event heap. At each simulated timestamp, process all completions, release resources, and insert newly eligible tasks. For every free resource, dispatch its highest-priority ready task, breaking ties by local tile index, worker and task ID. Record its interval and enqueue its finish event. Advance to the earliest pending completion; if unfinished tasks remain without events, report deadlock. Terminate after final normalization and validate the trace. All service times are rounded to integer picoseconds. No-prefetch CCALS adds $s_{F_{j+1}}\ge c_{U_j}$ without changing the physical capacity.
+\subsection{Analytical checks and common layer time}
+For $2n$ baseline waves and final normalization $p_N$, the reference makespan is
+\begin{align*}
+C_b&=2n(4p_F+2p_{E_K}+p_{P_K}+p_Q+2p_S\\
+&\qquad+2p_{E_V}+p_{P_V}+p_V+2p_U)+p_N.
+\end{align*}
+At 8K, a wave takes 19.760 \us, yielding $C_b=2531.328$ \us. A resource-service lower bound, including the global normalization barrier, is
+\begin{align*}
+C_{LB}=\max\{&Np_F,\;N(p_{E_K}+p_{E_V})/2,\\
+&N(p_{P_K}+p_Q+p_{P_V}+p_V)/4,\;N(p_S+p_U)/2\}+p_N.
+\end{align*}
+The nominal bound is 1050.624 \us. The common cost (all times in seconds) is
+\[
+T_{common}=\frac{13312(t_p+t_v)}{4}+\frac{1660928+44032}{2R_d}+\frac{4096}{B_m}.
+\]
+The seven static matrices contribute 13,312 logical MVPs of size $128\times128$ and 1,660,928 cross-tile additions. The remaining digital cost is approximated by 44,032 updates: 16,384 for two RMSNorm operations, 5,120 for rotary position embeddings (RoPE), 8,192 for residuals and 14,336 for the SiLU gate product. Together with the KV write, these terms sum to 2.649728 ms at nominal rates. Treating different electronic operations as equivalent effective updates is a simplifying assumption, not a measured NCE instruction rate. This is a simplified phase-additive estimate with no explicit local-memory or inter-DCI contention. Estimated layer time is $T_{common}+C$.
+\section{Implementation and Experimental Setup}
+The Python simulator uses explicit task intervals, resource queues, and an independent validator. It checks task completeness, precedence, resource exclusivity, buffer reservations, weight residency and workload counts. Eight automated tests passed, including the analytical baseline check and tests for invalid configurations and dependency violations. Across 20 distinct configurations, 40 primary and five no-prefetch schedules (165,114 task executions) passed the checks. Ten float64 online-attention tests had maximum absolute error $4.58\times10^{-16}$ relative to dense attention; this validates the ideal recurrence only. Re-execution reproduced the five main CSV files and all 100 archived files under the primary trace directories. Sweeps vary context (512--8192), memory (16--128 GB/s), encoding (4--64 GB/s/DCI), programming (0.1--2 \us), MVP (10--100 ns), and digital rate (0.25--4 Gupdates/s/DCI). Four combined bottleneck scenarios supplement the one-factor sweeps; the five no-prefetch runs use the nominal rates at each context length.
+\section{Results and Discussion}
+\subsection{Latency and context length}
+\fig{fig01_context_latency}{0.80}{Simulated attention makespan and estimated full-layer latency across context lengths, with nominal assumed rates.}
+\begin{center}\begin{minipage}{\linewidth}\centering
+\captionof{table}{Nominal context sweep. Latencies in ms; reduction relative to stage-barrier baseline.}
+\begin{tabular}{@{}rrrrrr@{}}\toprule
+Context & Base attn. & CCALS attn. & Base layer & CCALS layer & Layer red.\\\midrule
+512 & 0.160 & 0.075 & 2.810 & 2.725 & 3.03\%\\
+1024 & 0.318 & 0.140 & 2.968 & 2.790 & 5.99\%\\
+2048 & 0.634 & 0.272 & 3.284 & 2.921 & 11.05\%\\
+4096 & 1.267 & 0.534 & 3.916 & 3.183 & 18.72\%\\
+8192 & 2.531 & 1.058 & 5.181 & 3.708 & 28.44\%\\\bottomrule
+\end{tabular}\end{minipage}\end{center}
+At 8K, the attention reduction is 58.21\% (2.393$\times$ speedup), while estimated full-layer reduction is 28.44\% (1.397$\times$). The layer-level gain is smaller because both policies incur the same 2.650 ms estimate for non-attention operations. CCALS is 7.316 \us (0.696\%) above the resource lower bound at this configuration, not necessarily at other rates. The layer-level reduction grows with context because the fraction of time spent in attention grows.
+\subsection{Bandwidth and bottleneck migration}
+\fig{fig02_bandwidth_sensitivity}{0.80}{Sensitivity of attention latency to external memory bandwidth (left) and per-DCI encoding rate (right). Other parameters remain nominal.}
+Increasing memory bandwidth from 16 to 32 GB/s reduces CCALS makespan from 2.105 to 1.058 ms; increasing it to 128 GB/s yields only 0.44\% further reduction because encoding becomes limiting. Conversely, faster encoding offers little benefit once the memory channel limits throughput.
+\subsection{Resource use and prefetch ablation}
+\fig{fig03_resource_behavior}{0.94}{Average per-resource idle time and utilization over the nominal 8K attention interval. PTC service includes programming and MVPs.}
+For resource $r$, utilization is $100T_{busy,r}/C$ and idle time is $C-T_{busy,r}$. Busy service times are unchanged across methods. Nominal memory and encoder utilization rise from 41.42\% to 99.11\%, while their idle time falls from 1.483 ms to 0.009 ms. PTC utilization increases from 6.67\% to 15.97\%, but remains low relative to memory and encoding utilization. Peak staging occupancy is 320 KiB, below the 512 KiB capacity, and every worker stays within two slots. In CCALS, 508 fetches start before the preceding pair's update finishes; this does not mean all fetches finish before demand.
+\fig{fig04_prefetch_ablation}{0.68}{Attention latency with stage barriers, asynchronous dispatch without prefetch, and full CCALS.}
+At 8K, asynchronous execution without prefetch requires 1.206784 ms, compared with 2.531328 ms for the baseline (52.33\% reduction). Enabling prefetch lowers this to 1.057940 ms (12.33\% additional reduction relative to the no-prefetch variant). Most of the absolute nominal improvement therefore occurs without prefetch, when stage barriers are removed and independent operations can overlap. The ablation quantifies the incremental effect of prefetch under this particular priority policy; it does not isolate all possible interactions or establish superiority over other asynchronous schedulers.
+\subsection{Communication and conversion workload}
+\fig{fig05_communication_counts}{1.0}{Mandatory KV reads, packed internal weight-code payload, and logical conversion samples. Counts are identical for both scheduling methods.}
+Both policies read 32 MiB of KV data at 8K, perform 1,024 dynamic programming events and 4,096 logical MVPs, and require 524,288 logical DAC inputs and the same number of ADC outputs. Thus latency improvement is attributable to scheduling and reduced waiting, not fewer mandatory transfers or conversions. Weight-code payload (14 MiB) is internal and excludes scale metadata; it must not be added to external KV traffic as DRAM bytes.
+\subsection{Other sensitivity tests}
+\begin{center}\begin{minipage}{\linewidth}\centering
+\captionof{table}{Single-factor sweeps at 8K: percentage latency reduction (baseline reference). Values and reductions correspond in order.}
+\begin{tabularx}{\linewidth}{@{}Xlll@{}}\toprule
+Parameter & Values & Attn. (\%) & Layer (\%)\\\midrule
+Programming (\us) & 0.1 / 0.5 / 2 & 56.46 / 58.21 / 63.66 & 36.60 / 28.44 / 17.58\\
+MVP (ns) & 10 / 40 / 100 & 57.70 / 58.21 / 59.19 & 28.57 / 28.44 / 28.20\\
+Digital (Gupdates/s) & 0.25 / 1 / 4 & 67.85 / 58.21 / 54.72 & 26.45 / 28.44 / 29.39\\\bottomrule
+\end{tabularx}\end{minipage}\end{center}
+The small CCALS latency change across the MVP sweep is consistent with a communication-limited nominal configuration. Slower digital processing can become limiting, and longer programming times also increase the common static-matrix cost, reducing layer-level improvement.
+\begin{center}\begin{minipage}{\linewidth}\centering
+\captionof{table}{Combined stress scenarios at 8K. $B_m$ and $B_e$ are in GB/s (shared and per DCI); $R_d$ is in Gupdates/s per DCI. All rates are assumed.}
+\begin{tabular}{@{}lrrrrrr@{}}\toprule
+Resource & $B_m$ & $B_e$ & $t_p$ (\us) & $t_v$ (ns) & $R_d$ & Attn. red.\\\midrule
+Memory &16&64&0.5&40&1&24.76\%\\
+Encoding &128&4&0.5&40&1&14.14\%\\
+PTC &128&64&2&100&1&53.84\%\\
+Digital &128&64&0.5&40&0.25&39.37\%\\\bottomrule
+\end{tabular}\end{minipage}\end{center}
+Across the 20 distinct main configurations, attention reductions range from 14.14\% to 67.85\%, and estimated layer reductions from 3.03\% to 36.60\%. These are ranges over the tested deterministic inputs, not statistical confidence intervals. CCALS outperforms the selected baseline in all tested configurations; this does not establish universal superiority.
+\section{Limitations}
+The study uses assumed effective service rates, not calibrated hardware measurements. The published architecture motivates the topology, but independent effective encoder and NCE engines, port availability, and staging allocations are modeling choices. Programming time includes code transfer and settling, and MVP time includes DAC/PTC/ADC service. Physical conversion multiplicity, ABFP scale metadata, numerical quantization, optical noise, energy, and thermal effects are not modeled. The static matrices are warm and pre-encoded; the common analytical latency neglects explicit local-memory bandwidth, inter-DCI traffic, synchronization overhead and layer-to-layer weight loading. The 512 KiB staging allocation is not total device memory. Thus the model cannot predict real full-model token latency or compare A1 against a GPU.
+
+The stage-barrier baseline is deliberately simple but shares the same GQA reuse and resources. No additional traffic-saving effect is attributed to the candidate; both policies already exploit cross-head reuse. A production scheduler may already overlap operations, so the reported improvement is specific to this comparison. The heuristic is not an exact solver. Prefill and batch sizes above one were conditional secondary objectives in the proposal and are not evaluated in this decode-only implementation. The project does not claim a reduction in inherent traffic or physical conversions. Its purpose is to evaluate the temporal allocation of finite resources, with sensitivity to assumptions.
+\section{Conclusion}
+This project evaluated two scheduling policies for single-token decode on the fixed A1 model using a resource-constrained discrete-event simulator. The nominal CCALS schedule reduces attention makespan from 2.531 to 1.058 ms and estimated layer latency from 5.181 to 3.708 ms. The experiments indicate that asynchronous scheduling and prefetch can reduce resource waiting without increasing hardware capacity or reducing mandatory workload. They also identify bottleneck migration: once external memory is sufficiently fast, runtime weight encoding or other resources may determine latency. For the ongoing A1 research, the appropriate next step is calibration of external memory, weight preparation and electronic processing rates, followed by comparison against stronger scheduling baselines.
+\section*{Reproducibility}
+The accompanying project archive includes Python code, CSV data, execution traces, logs and figures. In \texttt{simulation/}, run with Python 3.10+ (no GPU):
+\begin{verbatim}
+python -m pip install -r requirements.txt
+python -m pip install -r requirements-plots.txt
+python -m unittest -v
+python evaluate.py --output reproduced
+python plots.py --results reproduced --output reproduced_figures
+\end{verbatim}
+The manifest records Python/NumPy versions and source hashes. Float64 test errors may vary slightly across library versions.
+\begin{thebibliography}{9}\setlength{\itemsep}{1pt}
+\bibitem{ahmed} S. R. Ahmed et al., ``Universal photonic artificial intelligence acceleration,'' \textit{Nature}, vol. 640, pp. 368--374, 2025. \href{https://doi.org/10.1038/s41586-025-08854-x}{doi:10.1038/s41586-025-08854-x}.
+\bibitem{zhu} H. Zhu et al., ``Lightening-Transformer: A dynamically-operated optically-interconnected photonic Transformer accelerator,'' \textit{HPCA}, pp. 686--703, 2024. \href{https://doi.org/10.1109/HPCA57654.2024.00059}{doi:10.1109/HPCA57654.2024.00059}.
+\bibitem{dao} T. Dao et al., ``FlashAttention: Fast and memory-efficient exact attention with IO-awareness,'' \textit{NeurIPS}, vol. 35, 2022. \href{https://arxiv.org/abs/2205.14135}{arXiv:2205.14135}.
+\bibitem{flumen} K. Shiflett, A. Karanth, R. Bunescu, and A. Louri, ``Flumen: Dynamic processing in the photonic interconnect,'' \textit{ISCA}, 2023. \href{https://doi.org/10.1145/3579371.3589110}{doi:10.1145/3579371.3589110}.
+\bibitem{gqa} J. Ainslie et al., ``GQA: Training generalized multi-query Transformer models from multi-head checkpoints,'' \textit{EMNLP}, 2023. \url{https://aclanthology.org/2023.emnlp-main.298/}.
+\bibitem{meta} Meta, ``Meta Llama 3 model card,'' 2024. \url{https://github.com/meta-llama/llama3/blob/main/MODEL_CARD.md}.
+\bibitem{config} NousResearch, ``Meta-Llama-3-8B configuration,'' public model configuration mirror. \href{https://huggingface.co/NousResearch/Meta-Llama-3-8B/blob/2970722000dbfaac732cb8bed6138155785fd52c/config.json}{Hugging Face configuration (revision 2970722)}.
+\end{thebibliography}
+\end{document}
