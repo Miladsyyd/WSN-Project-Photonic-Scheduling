@@ -1,37 +1,87 @@
-# WSN A1 — Final course project
+﻿# Communication- and Conversion-Aware Dataflow Scheduling for Hybrid Photonic-Electronic LLM Inference
 
-Communication- and Conversion-Aware Dataflow Scheduling for Hybrid Photonic-Electronic LLM Inference
+**Author:** Mohammadmilad Sayyad  
+**Institution:** University of North Carolina at Charlotte  
+**Course:** Wireless Sensor Networks  
+**Semester:** Fall 2026
 
-Mohammadmilad Sayyad | UNC Charlotte | Wireless Sensor Networks | Fall 2026
+## Overview
 
-## Deliverables
+This project investigates dataflow scheduling for A1, a proposed hybrid photonic-electronic architecture for large language model inference.
 
-- `report/WSN_A1_Final_Report.pdf`: ten-page English report (11-point, single-column; revised to match instructor requirements).
-- `report/main.tex` and `report/figures/`: editable LaTeX source and five vector figures. Upload these to Overleaf and select pdfLaTeX; compile twice for references. No external fonts or shell escape are required.
-- `presentation/WSN_A1_Presentation.pptx`: editable slide deck, with English speaker notes (10 presentation slides including title, plus a references slide).
-- `presentation/WSN_A1_Presentation.pdf`: presentation preview.
-- `simulation/`: complete Python simulator, raw CSVs, primary execution traces, five vector figures and PNG versions, unit tests, and reproduction instructions. Stage 7–9 readmes describe model choices.
+The study focuses on communication latency, optical-electronic conversion overhead, resource contention, and buffer management during single-token decoding of a Llama 3 8B model.
 
-## Reproduce the study
+A Communication- and Conversion-Aware List Scheduling (CCALS) method is evaluated against a stage-barrier baseline using a resource-constrained discrete-event simulator.
 
-From `simulation/`, using Python 3.10+:
+## Methodology
+
+The simulation considers:
+
+- Four photonic tensor cores and two digital control subsystems.
+- Shared external memory and weight-encoding resources.
+- Grouped-query attention and tiled KV-cache processing.
+- Dependency-aware task scheduling and double-buffered prefetching.
+- Hardware resource contention and conversion-related service times.
+- Context lengths ranging from 512 to 8,192 tokens.
+
+## Main Results
+
+The following results correspond to the nominal simulation configuration with an 8,192-token context.
+
+| Metric | Baseline | CCALS | Reduction |
+| --- | ---: | ---: | ---: |
+| Attention latency | 2.531 ms | 1.058 ms | 58.21% |
+| Estimated layer latency | 5.181 ms | 3.708 ms | 28.44% |
+
+The latency reductions result from overlapping communication and computation and reducing resource idle time. Mandatory data traffic and logical conversion counts remain unchanged.
+
+## Repository Structure
+
+- [report/](report/) - Final report, LaTeX source, and figures.
+- [simulation/](simulation/) - Python simulator and experimental framework.
+- [simulation/results/](simulation/results/) - Experimental data and execution traces.
+- [simulation/figures/](simulation/figures/) - Generated figures.
+- [simulation/test_simulation.py](simulation/test_simulation.py) - Unit tests.
+
+## Requirements
+
+- Python 3.10 or later
+- NumPy
+- Matplotlib
+
+No GPU, model checkpoints, or physical photonic hardware are required to run the simulation.
+
+## Running the Experiments
+
+From the repository root:
 
 ```bash
+cd simulation
+
 python -m pip install -r requirements.txt
 python -m pip install -r requirements-plots.txt
+
 python -m unittest -v
 python evaluate.py --output reproduced
 python plots.py --results reproduced --output reproduced_figures
 ```
 
-Use a fresh output directory so the archived results remain intact. Do not use Python's `-O` flag because additional experimental audits use assertions. No LLM checkpoints, GPU or optical simulator are needed.
+The generated results and figures are stored in separate directories to preserve the original experimental data.
 
-## Final verification
+Do not run Python with the `-O` flag, since the experimental validation uses assertions.
 
-Stage 10 re-executed all eight unit tests (all passed) and the full experimental evaluation. The five primary CSVs and 100 archived primary trace files were byte-for-byte identical to Stage 9. All 45 distinct schedules passed validation, totaling 165,114 task executions. The report was compiled with pdfLaTeX twice and rendered for visual inspection. The PowerPoint was converted to PDF and rendered for visual inspection. The numerical tests validate the abstract schedule and ideal-arithmetic attention recurrence, not actual hardware performance.
+## Validation
 
-## Scope and scientific limits
+All eight unit tests and 45 simulated schedules passed validation. The experimental evaluation covers 20 distinct main configurations, including sensitivity analysis and additional prefetch experiments.
 
-The model uses the November 20 A1 snapshot with fixed worker assignments and single-token decode of one Llama 3 8B-style layer. Effective service rates are hypothetical. The non-attention time is a shared analytical term under warm static-weight assumptions. The baseline is a stage-barrier policy, not an optimized industrial scheduler. Prefill and larger batches were not implemented. Mandatory traffic and logical conversion counts are identical in the main comparison. No physical accuracy, power, energy, GPU advantage, or global optimality claim is made. The report cites the primary literature and a public configuration mirror; the detailed publisher hardware specifications were not independently calibrated.
+The implementation also includes numerical verification of the online softmax recurrence against a reference calculation.
 
-The report and presentation are intended for the course project; review both against your instructor's submission and disclosure requirements before submission.
+## Scope and Limitations
+
+The results are based on assumed hardware service rates and a fixed A1 architecture. The evaluation models single-token decoding for one transformer layer.
+
+The reported improvements are relative to the selected stage-barrier baseline and do not represent measured hardware performance. Energy consumption, physical optical accuracy, prefill, and larger batch sizes are outside the scope of this study.
+
+## Project Report
+
+[Download the full project report (PDF)](report/WSN_A1_Final_Report.pdf)
